@@ -1,0 +1,22 @@
+services:
+  local-ocr:
+    build: .
+    environment:
+      OCR_HOST: 127.0.0.1
+      OCR_PORT: 8000
+      OCR_DATA_DIR: /app/data
+      OCR_UPLOAD_DIR: /app/data/uploads
+      OCR_TEMP_DIR: /app/data/temp
+      OCR_RESULT_DIR: /app/data/results
+      OCR_MODEL_DIR: /app/models
+      OCR_DATABASE_PATH: /app/data/jobs.sqlite3
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - local-ocr-data:/app/data
+      - local-ocr-models:/app/models
+    restart: unless-stopped
+
+volumes:
+  local-ocr-data:
+  local-ocr-models:

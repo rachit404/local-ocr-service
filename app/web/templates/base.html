@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Local OCR{% endblock %}</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Primary navigation">
+      <a class="brand" href="/" aria-label="Local OCR dashboard">
+        <span class="brand-mark">L</span>
+        <span><strong>Local OCR</strong><small>Private document processing</small></span>
+      </a>
+      <nav>
+        <a href="/" class="{% if active_page == 'dashboard' %}active{% endif %}">Dashboard</a>
+        <a href="/jobs" class="{% if active_page == 'jobs' %}active{% endif %}">Job history</a>
+        <a href="/settings" class="{% if active_page == 'settings' %}active{% endif %}">Settings</a>
+      </nav>
+      <div class="service-state" id="service-state">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span><strong>Checking service</strong><small>Local API</small></span>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">Workspace</p>
+          <h1>{% block heading %}Dashboard{% endblock %}</h1>
+        </div>
+        <a class="button secondary" href="/docs" target="_blank" rel="noopener">API docs</a>
+      </header>
+      <div id="notification-region" class="notifications" aria-live="polite"></div>
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+  <script src="/static/js/app.js"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

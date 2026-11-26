@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Local OCR — Job history{% endblock %}
+{% block heading %}Job history{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="card-heading">
+    <div><p class="eyebrow">Processing</p><h2>All OCR jobs</h2></div>
+    <button id="refresh-jobs" class="button secondary" type="button">Refresh</button>
+  </div>
+  <div id="jobs-table" class="job-table" aria-live="polite">Loading jobs...</div>
+</section>
+{% endblock %}
+{% block scripts %}<script src="/static/js/jobs.js"></script>{% endblock %}

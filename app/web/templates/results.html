@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Local OCR — Result{% endblock %}
+{% block heading %}OCR result{% endblock %}
+{% block content %}
+<section class="card" data-job-id="{{ job_id }}">
+  <div class="card-heading">
+    <div><p class="eyebrow">Document</p><h2 id="result-filename">Loading result...</h2></div>
+    <div class="action-row">
+      <button id="copy-text" class="button secondary" type="button">Copy text</button>
+      <label>Download
+        <select id="download-format" aria-label="Download format">
+          <option value="json">JSON</option>
+          <option value="txt">TXT</option>
+          <option value="markdown">Markdown</option>
+          <option value="searchable_pdf">Searchable PDF</option>
+        </select>
+      </label>
+      <button id="download-result" class="button primary" type="button">Download</button>
+    </div>
+  </div>
+  <div id="result-status" class="status-banner">Loading...</div>
+  <div id="page-navigation" class="page-navigation" hidden></div>
+  <div id="result-viewer" class="result-viewer"></div>
+</section>
+{% endblock %}
+{% block scripts %}<script src="/static/js/results.js"></script>{% endblock %}

@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Local OCR — Dashboard{% endblock %}
+{% block heading %}Document workspace{% endblock %}
+{% block content %}
+<section class="dashboard-grid">
+  <div class="card upload-card">
+    <div class="card-heading">
+      <div><p class="eyebrow">New document</p><h2>Extract text</h2></div>
+    </div>
+    <form id="upload-form">
+      <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="Select documents">
+        <input id="file-input" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp" hidden>
+        <div class="upload-icon" aria-hidden="true">+</div>
+        <strong>Drop documents here</strong>
+        <span>or choose files from your computer</span>
+        <button type="button" id="browse-button" class="button primary">Browse files</button>
+      </div>
+      <div id="selected-files" class="selected-files"></div>
+      <div class="form-grid">
+        <label>OCR engine
+          <select id="engine-select" name="engine"></select>
+        </label>
+        <label>Language
+          <select id="language-select" name="language">
+            <option value="eng">English</option>
+          </select>
+        </label>
+        <label>Output format
+          <select id="output-format" name="output_format">
+            <option value="json">JSON</option>
+            <option value="txt">Plain text</option>
+            <option value="markdown">Markdown</option>
+            <option value="searchable_pdf">Searchable PDF</option>
+          </select>
+        </label>
+      </div>
+      <button id="submit-button" type="submit" class="button primary submit-button" disabled>
+        Start extraction
+      </button>
+      <div id="upload-progress" class="progress-panel" hidden>
+        <div class="progress-track"><div id="progress-bar" class="progress-bar"></div></div>
+        <span id="progress-label">Preparing documents...</span>
+      </div>
+    </form>
+  </div>
+
+  <aside class="side-column">
+    <section class="card">
+      <div class="card-heading"><h2>Service</h2></div>
+      <dl class="service-list" id="service-details">
+        <div><dt>Status</dt><dd>Checking</dd></div>
+      </dl>
+    </section>
+    <section class="card">
+      <div class="card-heading"><h2>Engines</h2></div>
+      <div id="engine-list" class="engine-list">Loading engines...</div>
+    </section>
+  </aside>
+</section>
+
+<section class="card recent-card">
+  <div class="card-heading">
+    <div><p class="eyebrow">Activity</p><h2>Recent jobs</h2></div>
+    <a class="text-link" href="/jobs">View all</a>
+  </div>
+  <div id="recent-jobs" class="job-list">Loading jobs...</div>
+</section>
+{% endblock %}

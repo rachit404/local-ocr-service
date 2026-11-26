@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Local OCR — Settings{% endblock %}
+{% block heading %}Service settings{% endblock %}
+{% block content %}
+<section class="settings-grid">
+  <div class="card">
+    <p class="eyebrow">Runtime</p>
+    <h2>Local processing</h2>
+    <dl class="service-list" id="settings-details">
+      <div><dt>Status</dt><dd>Checking</dd></div>
+    </dl>
+  </div>
+  <div class="card">
+    <p class="eyebrow">Privacy</p>
+    <h2>Processing boundary</h2>
+    <p>Documents are processed locally. This interface uses no external scripts, fonts, analytics, or document uploads to third-party services.</p>
+  </div>
+</section>
+{% endblock %}
