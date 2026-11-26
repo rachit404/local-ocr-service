@@ -2,7 +2,7 @@ services:
   local-ocr:
     build: .
     environment:
-      OCR_HOST: 127.0.0.1
+      OCR_HOST: 0.0.0.0
       OCR_PORT: 8000
       OCR_DATA_DIR: /app/data
       OCR_UPLOAD_DIR: /app/data/uploads
@@ -14,9 +14,8 @@ services:
       - "127.0.0.1:8000:8000"
     volumes:
       - local-ocr-data:/app/data
-      - local-ocr-models:/app/models
+      - ./models:/app/models:ro
     restart: unless-stopped
 
 volumes:
   local-ocr-data:
-  local-ocr-models:

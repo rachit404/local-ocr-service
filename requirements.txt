@@ -14,7 +14,6 @@ httpx==0.29.0
 idna==3.20
 iniconfig==2.3.1
 Jinja2==3.1.6
--e git+https://github.com/rachit404/local-ocr-service.git@a5747447537bf7c2e452dfc11a4e77ca3a404d9f#egg=local_ocr_service
 MarkupSafe==3.0.4
 numpy==2.5.5
 onnxruntime==1.32.0

@@ -1,29 +1,32 @@
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from app.domain.models import JobStatus
 from app.persistence.models import Job
+from app.services.storage import remove_file, remove_tree
 
 
 def cleanup_expired(settings, session_factory) -> int:
     cutoff = datetime.now(UTC) - timedelta(hours=settings.retention_hours)
     removed = 0
     with session_factory() as session:
-        jobs = session.query(Job).filter(Job.created_at < cutoff).all()
+        jobs = (
+            session.query(Job)
+            .filter(
+                Job.created_at < cutoff,
+                Job.status.notin_(
+                    (JobStatus.QUEUED.value, JobStatus.PROCESSING.value)
+                ),
+            )
+            .all()
+        )
         for job in jobs:
-            for path_text in (job.input_path, job.result_path):
-                if path_text:
-                    path = Path(path_text)
-                    if path.is_file():
-                        path.unlink()
-            temp_dir = settings.temp_dir / job.id
-            if temp_dir.is_dir():
-                for child in temp_dir.iterdir():
-                    if child.is_file():
-                        child.unlink()
-                temp_dir.rmdir()
-            searchable = settings.result_dir / f"{job.id}.searchable.pdf"
-            if searchable.is_file():
-                searchable.unlink()
+            remove_file(settings.upload_dir, Path(job.input_path))
+            if job.result_path:
+                remove_file(settings.result_dir, Path(job.result_path))
+            remove_tree(settings.temp_dir, settings.temp_dir / job.id)
+            remove_file(settings.temp_dir, settings.temp_dir / f"{job.id}.png")
+            remove_file(settings.result_dir, settings.result_dir / f"{job.id}.searchable.pdf")
             session.delete(job)
             removed += 1
         session.commit()

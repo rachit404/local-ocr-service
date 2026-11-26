@@ -3,23 +3,59 @@ import shutil
 import pytesseract
 from pytesseract import Output
 
+from app.core.errors import EngineUnavailableError, JobTimeoutError
+
 
 class TesseractAdapter:
     engine_id = "tesseract"
-    model_version = "system-tesseract"
+    supports_bounding_boxes = True
+    supports_confidence = True
+    language_selection = True
+
+    @property
+    def model_version(self) -> str:
+        if not self.is_available():
+            return "Tesseract (not available)"
+        try:
+            return f"Tesseract {pytesseract.get_tesseract_version()}"
+        except (pytesseract.TesseractNotFoundError, pytesseract.TesseractError):
+            return "Tesseract (version unavailable)"
+
+    def languages(self) -> tuple[str, ...]:
+        if not self.is_available():
+            return ()
+        try:
+            return tuple(
+                language
+                for language in sorted(pytesseract.get_languages(config=""))
+                if language != "osd"
+            )
+        except (pytesseract.TesseractNotFoundError, pytesseract.TesseractError):
+            return ()
 
     def is_available(self) -> bool:
         return shutil.which("tesseract") is not None
 
-    def recognize_image(self, image_path: str, language: str = "eng") -> list[dict]:
+    def recognize_image(
+        self, image_path: str, language: str = "eng", timeout_seconds: float | None = None
+    ) -> list[dict]:
         if not self.is_available():
-            raise RuntimeError("Tesseract executable is unavailable")
-        data = pytesseract.image_to_data(
-            image_path,
-            lang=language,
-            output_type=Output.DICT,
-            config="--psm 11",
-        )
+            raise EngineUnavailableError("Tesseract executable or language data is unavailable")
+        supported = self.languages()
+        if language not in supported:
+            raise ValueError("requested language is unavailable in Tesseract")
+        try:
+            data = pytesseract.image_to_data(
+                image_path,
+                lang=language,
+                output_type=Output.DICT,
+                config="--psm 11",
+                timeout=max(1, int(timeout_seconds)) if timeout_seconds is not None else None,
+            )
+        except RuntimeError as exc:
+            if "timeout" in str(exc).lower():
+                raise JobTimeoutError("job exceeded its configured processing time") from exc
+            raise
         blocks: list[dict] = []
         order = 0
         for text, confidence, left, top, width, height in zip(

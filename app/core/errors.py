@@ -30,3 +30,18 @@ class JobNotFoundError(AppError):
 class EngineUnavailableError(AppError):
     code = "engine_unavailable"
     status_code = 503
+
+
+class JobCancelledError(AppError):
+    code = "cancelled"
+    status_code = 409
+
+
+class JobTimeoutError(AppError):
+    code = "timeout"
+    status_code = 408
+
+
+class JobBusyError(AppError):
+    code = "job_active"
+    status_code = 409

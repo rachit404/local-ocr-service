@@ -1,4 +1,6 @@
 const state = { files: [] };
+let engineCapabilities = [];
+let uploadLimit = 50 * 1024 * 1024;
 
 function notify(message, kind = "success") {
   const region = document.getElementById("notification-region");
@@ -24,8 +26,15 @@ function formatBytes(bytes) {
 
 async function refreshService() {
   try {
-    const health = await fetch("/health").then((response) => response.json());
-    const engines = await fetch("/v1/engines").then((response) => response.json());
+    const [healthResponse, enginesResponse] = await Promise.all([
+      fetch("/health"),
+      fetch("/v1/engines"),
+    ]);
+    if (!healthResponse.ok || !enginesResponse.ok) throw new Error("Service status unavailable");
+    const health = await healthResponse.json();
+    const engines = await enginesResponse.json();
+    engineCapabilities = engines.engines;
+    uploadLimit = engines.limits.max_upload_bytes;
     document.querySelectorAll("#service-state").forEach((element) => {
       element.querySelector(".status-dot").className = "status-dot online";
       element.querySelector("strong").textContent = "Service online";
@@ -41,7 +50,7 @@ async function refreshService() {
     if (settingsDetails) {
       settingsDetails.innerHTML = `
         <div><dt>Status</dt><dd>Online</dd></div>
-        <div><dt>Binding</dt><dd>127.0.0.1</dd></div>
+        <div><dt>Binding</dt><dd>${escapeText(engines.limits.bind_address)}</dd></div>
         <div><dt>API version</dt><dd>${escapeText(health.version)}</dd></div>
         <div><dt>Retention</dt><dd>Configured locally</dd></div>`;
     }
@@ -49,13 +58,14 @@ async function refreshService() {
     const engineList = document.getElementById("engine-list");
     if (engineSelect) {
       engineSelect.innerHTML = engines.engines
-        .map((engine) => `<option value="${escapeText(engine.engine_id)}" ${engine.available ? "" : "disabled"}>${escapeText(engine.engine_id)}${engine.available ? "" : " — unavailable"}</option>`)
+        .map((engine) => `<option value="${escapeText(engine.engine_id)}">${escapeText(engine.engine_id)}${engine.available ? "" : " — unavailable (native PDF text may still work)"}</option>`)
         .join("");
+      updateLanguageOptions();
     }
     if (engineList) {
       engineList.innerHTML = engines.engines.map((engine) => `
         <div class="engine-row">
-          <div><strong>${escapeText(engine.engine_id)}</strong><small>${escapeText(engine.model_version || "Model not reported")}</small></div>
+          <div><strong>${escapeText(engine.engine_id)}</strong><small>${escapeText(engine.languages.join(", ") || "No languages detected")}</small><small>${escapeText(engine.language_mode)}</small></div>
           <span class="badge ${engine.available ? "available" : "unavailable"}">${engine.available ? "Available" : "Unavailable"}</span>
         </div>`).join("");
     }
@@ -64,6 +74,26 @@ async function refreshService() {
       element.querySelector(".status-dot").className = "status-dot offline";
       element.querySelector("strong").textContent = "Service offline";
     });
+  }
+}
+
+function updateLanguageOptions() {
+  const engineId = document.getElementById("engine-select")?.value;
+  const select = document.getElementById("language-select");
+  if (!select) return;
+  const engine = engineCapabilities.find((item) => item.engine_id === engineId);
+  const languages = engine?.languages || [];
+  if (engine && !engine.language_selection) {
+    select.innerHTML = '<option value="auto">Automatic bilingual recognition</option>';
+    select.disabled = true;
+    return;
+  }
+  select.innerHTML = languages.map((language) =>
+    `<option value="${escapeText(language)}">${escapeText(language)}</option>`
+  ).join("");
+  select.disabled = languages.length === 0;
+  if (!languages.length) {
+    select.innerHTML = '<option value="">No installed languages</option>';
   }
 }
 
@@ -94,8 +124,8 @@ function validateAndSetFiles(fileList) {
   for (const file of fileList) {
     if (!allowed.test(file.name)) {
       notify(`${file.name}: unsupported file type`, "error");
-    } else if (file.size > 50 * 1024 * 1024) {
-      notify(`${file.name}: file exceeds 50 MB`, "error");
+    } else if (file.size > uploadLimit) {
+      notify(`${file.name}: file exceeds the configured size limit`, "error");
     } else {
       valid.push(file);
     }
@@ -107,13 +137,18 @@ function validateAndSetFiles(fileList) {
 function renderSelectedFiles() {
   const container = document.getElementById("selected-files");
   const submit = document.getElementById("submit-button");
+  const pageRange = document.getElementById("page-range");
   if (!container) return;
   container.innerHTML = state.files.map((file) => `
     <div class="selected-file"><span>${escapeText(file.name)}</span><span>${formatBytes(file.size)}</span></div>`).join("");
   if (submit) submit.disabled = state.files.length === 0;
+  if (pageRange) {
+    pageRange.disabled = state.files.length !== 1;
+    pageRange.title = state.files.length > 1 ? "Select one PDF to use a page range" : "";
+  }
 }
 
-async function submitFiles(event) {
+function submitFiles(event) {
   event.preventDefault();
   if (!state.files.length) return;
   const form = event.currentTarget;
@@ -123,37 +158,54 @@ async function submitFiles(event) {
   const submit = document.getElementById("submit-button");
   submit.disabled = true;
   progress.hidden = false;
-  progressBar.style.width = "18%";
-  progressLabel.textContent = state.files.length === 1 ? "Submitting document..." : "Submitting batch...";
+  progressBar.style.width = "0%";
+  progressLabel.textContent = "Preparing upload...";
   const data = new FormData();
   data.append("engine", document.getElementById("engine-select").value);
   data.append("language", document.getElementById("language-select").value);
   data.append("output_format", document.getElementById("output-format").value);
-  let response;
-  try {
-    if (state.files.length === 1) {
-      data.append("file", state.files[0]);
-      response = await fetch("/v1/ocr", { method: "POST", body: data });
-    } else {
-      state.files.forEach((file) => data.append("files", file));
-      response = await fetch("/v1/ocr/batch", { method: "POST", body: data });
+  if (state.files.length === 1) {
+    data.append("file", state.files[0]);
+    const pageRange = document.getElementById("page-range").value.trim();
+    if (pageRange) data.append("page_range", pageRange);
+  } else {
+    state.files.forEach((file) => data.append("files", file));
+  }
+  const request = new XMLHttpRequest();
+  request.open("POST", state.files.length === 1 ? "/v1/ocr" : "/v1/ocr/batch");
+  request.upload.addEventListener("progress", (uploadEvent) => {
+    if (!uploadEvent.lengthComputable) return;
+    const percent = Math.floor(uploadEvent.loaded * 100 / uploadEvent.total);
+    progressBar.style.width = `${percent}%`;
+    progressLabel.textContent = `Uploading documents: ${percent}%`;
+  });
+  request.addEventListener("load", () => {
+    let payload;
+    try {
+      payload = JSON.parse(request.responseText);
+    } catch (error) {
+      payload = {};
     }
-    const payload = await response.json();
-    if (!response.ok) throw new Error(payload.message || "OCR submission failed");
+    if (request.status < 200 || request.status >= 300) {
+      progress.hidden = true;
+      submit.disabled = false;
+      notify(payload.message || "OCR submission failed", "error");
+      return;
+    }
     progressBar.style.width = "100%";
-    progressLabel.textContent = "Submission complete";
+    progressLabel.textContent = "Upload complete. OCR processing queued.";
     if (payload.job_id) {
-      notify("Document submitted successfully");
       window.location.href = `/results/${encodeURIComponent(payload.job_id)}`;
-    } else if (payload.jobs && payload.jobs.length) {
-      notify(`${payload.jobs.length} documents submitted`);
+    } else if (payload.jobs?.length) {
       window.location.href = "/jobs";
     }
-  } catch (error) {
+  });
+  request.addEventListener("error", () => {
     progress.hidden = true;
     submit.disabled = false;
-    notify(error.message, "error");
-  }
+    notify("Upload connection failed. Check that the local service is running.", "error");
+  });
+  request.send(data);
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -189,4 +241,6 @@ document.addEventListener("DOMContentLoaded", () => {
   if (input) input.addEventListener("change", () => validateAndSetFiles(input.files));
   const form = document.getElementById("upload-form");
   if (form) form.addEventListener("submit", submitFiles);
+  document.getElementById("engine-select")?.addEventListener("change", updateLanguageOptions);
+  setInterval(refreshRecentJobs, 5000);
 });

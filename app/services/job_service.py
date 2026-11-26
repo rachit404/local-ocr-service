@@ -1,11 +1,20 @@
+import json
+import threading
+import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
-from app.core.errors import JobNotFoundError, ResourceLimitError
+from app.core.errors import (
+    InvalidInputError,
+    JobBusyError,
+    JobNotFoundError,
+    ResourceLimitError,
+)
 from app.domain.models import JobStatus
 from app.persistence.models import Job
+from app.services.storage import contained_path, remove_file, remove_tree
 
 
 class JobService:
@@ -17,89 +26,217 @@ class JobService:
             max_workers=settings.worker_count,
             thread_name_prefix="ocr-worker",
         )
+        self._capacity = threading.BoundedSemaphore(
+            settings.worker_count + settings.queue_capacity
+        )
+        self._lock = threading.Lock()
+        self._futures: dict[str, Future] = {}
+        self._cancellations: dict[str, threading.Event] = {}
+        self._closed = False
 
-    def create(self, source_filename: str, media_type: str, size_bytes: int,
-               engine: str, language: str, input_path: str) -> Job:
+    def create(
+        self,
+        source_filename: str,
+        media_type: str,
+        size_bytes: int,
+        engine: str,
+        language: str,
+        input_path: str,
+        output_format: str = "json",
+        page_range: str | None = None,
+    ) -> Job:
+        input_file = Path(input_path).resolve()
+        if (
+            not input_file.is_relative_to(self.settings.upload_dir.resolve())
+            or not input_file.is_file()
+        ):
+            raise InvalidInputError("uploaded document is not available")
         job_id = str(uuid.uuid4())
         with self.session_factory() as session:
-            count = session.query(Job).filter(Job.status.in_((
-                JobStatus.QUEUED.value, JobStatus.PROCESSING.value
-            ))).count()
-            if count >= self.settings.queue_capacity:
-                raise ResourceLimitError("job queue capacity reached")
             job = Job(
-                id=job_id, status=JobStatus.QUEUED.value,
-                safe_filename=source_filename, media_type=media_type,
-                size_bytes=size_bytes, engine=engine, language=language,
+                id=job_id,
+                status=JobStatus.QUEUED.value,
+                safe_filename=source_filename,
+                media_type=media_type,
+                size_bytes=size_bytes,
+                engine=engine,
+                language=language,
                 input_path=input_path,
+                output_format=output_format,
+                page_range=page_range,
+                progress=0,
             )
             session.add(job)
             session.commit()
             session.refresh(job)
             return job
 
-    def submit(self, job: Job, output_format: str = "json", page_range: str | None = None) -> str:
-        self.executor.submit(self._run, job.id, output_format, page_range)
+    def submit(self, job: Job) -> str:
+        if self._closed:
+            raise ResourceLimitError("service is shutting down")
+        if not self._capacity.acquire(blocking=False):
+            raise ResourceLimitError("job queue capacity reached")
+        cancellation = threading.Event()
+        try:
+            with self._lock:
+                future = self.executor.submit(self._run, job.id, cancellation)
+                self._futures[job.id] = future
+                self._cancellations[job.id] = cancellation
+        except RuntimeError as exc:
+            self._capacity.release()
+            raise ResourceLimitError("job queue is unavailable") from exc
         return job.id
 
-    def _run(self, job_id: str, output_format: str, page_range: str | None) -> None:
-        with self.session_factory() as session:
-            job = session.get(Job, job_id)
-            if job is None:
-                return
-            job.status = JobStatus.PROCESSING.value
-            job.updated_at = datetime.now(UTC)
-            session.commit()
+    def _run(self, job_id: str, cancellation: threading.Event) -> None:
         try:
+            with self.session_factory() as session:
+                job = session.get(Job, job_id)
+                if job is None:
+                    return
+                if job.status != JobStatus.QUEUED.value:
+                    cancelled_input = (
+                        job.input_path if job.status == JobStatus.CANCELLED.value else None
+                    )
+                    if cancelled_input:
+                        self._cleanup_temporary(job_id)
+                        remove_file(self.settings.upload_dir, Path(cancelled_input))
+                    return
+                job.status = JobStatus.PROCESSING.value
+                job.updated_at = datetime.now(UTC)
+                session.commit()
+                job_data = {
+                    "input_path": job.input_path,
+                    "media_type": job.media_type,
+                    "filename": job.safe_filename,
+                    "size_bytes": job.size_bytes,
+                    "engine": job.engine,
+                    "language": job.language,
+                    "output_format": job.output_format,
+                    "page_range": job.page_range,
+                }
+
+            def update_progress(completed: int, total: int) -> None:
+                percent = int(completed * 100 / max(total, 1))
+                with self.session_factory() as session:
+                    current = session.get(Job, job_id)
+                    if current and current.status == JobStatus.PROCESSING.value:
+                        current.progress = percent
+                        current.updated_at = datetime.now(UTC)
+                        session.commit()
+
             result = self.ocr_service.process(
                 job_id=job_id,
-                input_path=job.input_path,
-                media_type=job.media_type,
-                safe_filename=job.safe_filename,
-                size_bytes=job.size_bytes,
-                engine_id=job.engine,
-                language=job.language,
-                output_format=output_format,
-                page_range=page_range,
+                input_path=job_data["input_path"],
+                media_type=job_data["media_type"],
+                safe_filename=job_data["filename"],
+                size_bytes=job_data["size_bytes"],
+                engine_id=job_data["engine"],
+                language=job_data["language"],
+                output_format=job_data["output_format"],
+                page_range=job_data["page_range"],
+                cancelled=cancellation.is_set,
+                progress=update_progress,
+                deadline=time.monotonic() + self.settings.job_timeout_seconds,
             )
-            result_path = Path(self.settings.result_dir) / f"{job_id}.json"
+            if cancellation.is_set():
+                self._mark_cancelled(job_id, job_data["input_path"])
+                return
+
+            result_path = contained_path(
+                self.settings.result_dir, f"{job_id}.json"
+            )
             result_path.parent.mkdir(parents=True, exist_ok=True)
-            result_path.write_text(
-                result.model_dump_json(indent=2),
-                encoding="utf-8",
+            result_path.write_text(result.model_dump_json(indent=2), encoding="utf-8")
+            with self.session_factory() as session:
+                current = session.get(Job, job_id)
+                if current is None or current.status != JobStatus.PROCESSING.value:
+                    remove_file(self.settings.result_dir, result_path)
+                    was_cancelled = (
+                        current is not None
+                        and current.status == JobStatus.CANCELLED.value
+                    )
+                    input_path = job_data["input_path"] if was_cancelled else None
+                else:
+                    was_cancelled = False
+                    input_path = None
+                    current.status = JobStatus.COMPLETED.value
+                    current.progress = 100
+                    current.result_path = str(result_path)
+                    current.completed_at = datetime.now(UTC)
+                    current.updated_at = datetime.now(UTC)
+                    session.commit()
+            if was_cancelled:
+                self._mark_cancelled(job_id, input_path)
+                return
+            if current is None or current.status != JobStatus.PROCESSING.value:
+                return
+        except Exception as exc:  # noqa: BLE001 - worker must persist processing failures
+            remove_file(self.settings.result_dir, self.settings.result_dir / f"{job_id}.json")
+            remove_file(
+                self.settings.result_dir,
+                self.settings.result_dir / f"{job_id}.searchable.pdf",
             )
-            with self.session_factory() as session:
-                current = session.get(Job, job_id)
-                current.status = JobStatus.COMPLETED.value
-                current.result_path = str(result_path)
-                current.completed_at = datetime.now(UTC)
+            if cancellation.is_set() or getattr(exc, "code", None) == "cancelled":
+                self._mark_cancelled(job_id)
+            else:
+                code = getattr(exc, "code", "processing_failed")
+                with self.session_factory() as session:
+                    current = session.get(Job, job_id)
+                    if current and current.status != JobStatus.CANCELLED.value:
+                        current.status = JobStatus.FAILED.value
+                        current.error_code = code
+                        current.updated_at = datetime.now(UTC)
+                        session.commit()
+        finally:
+            with self._lock:
+                self._futures.pop(job_id, None)
+                self._cancellations.pop(job_id, None)
+            self._capacity.release()
+
+    def _mark_cancelled(self, job_id: str, input_path: str | None = None) -> None:
+        with self.session_factory() as session:
+            current = session.get(Job, job_id)
+            if current:
+                current.status = JobStatus.CANCELLED.value
+                current.error_code = "cancelled"
                 current.updated_at = datetime.now(UTC)
+                input_path = input_path or current.input_path
                 session.commit()
-        except Exception as exc:  # noqa: BLE001 - worker must persist every processing failure
-            code = getattr(exc, "code", "processing_failed")
-            with self.session_factory() as session:
-                current = session.get(Job, job_id)
-                current.status = JobStatus.FAILED.value
-                current.error_code = code
-                current.updated_at = datetime.now(UTC)
-                session.commit()
+        self._cleanup_temporary(job_id)
+        if input_path:
+            remove_file(self.settings.upload_dir, Path(input_path))
+        remove_file(self.settings.result_dir, self.settings.result_dir / f"{job_id}.json")
+        remove_file(
+            self.settings.result_dir,
+            self.settings.result_dir / f"{job_id}.searchable.pdf",
+        )
+
+    def _cleanup_temporary(self, job_id: str) -> None:
+        remove_tree(self.settings.temp_dir, self.settings.temp_dir / job_id)
+        remove_file(self.settings.temp_dir, self.settings.temp_dir / f"{job_id}.png")
 
     def get(self, job_id: str) -> dict:
         with self.session_factory() as session:
             job = session.get(Job, job_id)
             if job is None:
                 raise JobNotFoundError("job was not found")
-            return {
-                "job_id": job.id,
-                "status": job.status,
-                "filename": job.safe_filename,
-                "engine": job.engine,
-                "language": job.language,
-                "created_at": job.created_at,
-                "updated_at": job.updated_at,
-                "completed_at": job.completed_at,
-                "error_code": job.error_code,
-            }
+            return self._serialize_job(job)
+
+    @staticmethod
+    def _serialize_job(job: Job) -> dict:
+        return {
+            "job_id": job.id,
+            "status": job.status,
+            "filename": job.safe_filename,
+            "engine": job.engine,
+            "language": job.language,
+            "output_format": job.output_format,
+            "progress": job.progress,
+            "created_at": job.created_at,
+            "updated_at": job.updated_at,
+            "completed_at": job.completed_at,
+            "error_code": job.error_code,
+        }
 
     def list(self, limit: int = 50) -> list[dict]:
         with self.session_factory() as session:
@@ -109,54 +246,108 @@ class JobService:
                 .limit(max(1, min(limit, 200)))
                 .all()
             )
-            return [
-                {
-                    "job_id": job.id,
-                    "status": job.status,
-                    "filename": job.safe_filename,
-                    "engine": job.engine,
-                    "language": job.language,
-                    "created_at": job.created_at,
-                    "updated_at": job.updated_at,
-                    "completed_at": job.completed_at,
-                    "error_code": job.error_code,
-                }
-                for job in jobs
-            ]
+            return [self._serialize_job(job) for job in jobs]
 
     def get_result(self, job_id: str) -> dict:
         with self.session_factory() as session:
             job = session.get(Job, job_id)
             if job is None:
                 raise JobNotFoundError("job was not found")
-            if job.status != JobStatus.COMPLETED.value:
-                raise JobNotFoundError("job result is not available")
-            if not job.result_path:
+            if job.status != JobStatus.COMPLETED.value or not job.result_path:
                 raise JobNotFoundError("job result is not available")
             path = Path(job.result_path)
-            if not path.is_file():
+            allowed = self.settings.result_dir.resolve()
+            resolved = path.resolve()
+            if not resolved.is_relative_to(allowed) or not resolved.is_file():
                 raise JobNotFoundError("job result is not available")
-            import json
-            return json.loads(path.read_text(encoding="utf-8"))
+            return json.loads(resolved.read_text(encoding="utf-8"))
 
-    def delete(self, job_id: str) -> None:
+    def source_path(self, job_id: str) -> tuple[Path, dict]:
         with self.session_factory() as session:
             job = session.get(Job, job_id)
             if job is None:
                 raise JobNotFoundError("job was not found")
-            for path_text in (job.input_path, job.result_path):
-                if path_text:
-                    path = Path(path_text)
-                    if path.is_file():
-                        path.unlink()
-            temp_dir = Path(self.settings.temp_dir) / job_id
-            if temp_dir.is_dir():
-                for child in temp_dir.iterdir():
-                    if child.is_file():
-                        child.unlink()
-                temp_dir.rmdir()
-            searchable = Path(self.settings.result_dir) / f"{job_id}.searchable.pdf"
-            if searchable.is_file():
-                searchable.unlink()
+            path = Path(job.input_path)
+            resolved = path.resolve()
+            if not resolved.is_relative_to(self.settings.upload_dir.resolve()) or not resolved.is_file():
+                raise JobNotFoundError("source document is not available")
+            return resolved, self._serialize_job(job)
+
+    def cancel(self, job_id: str) -> dict:
+        with self.session_factory() as session:
+            job = session.get(Job, job_id)
+            if job is None:
+                raise JobNotFoundError("job was not found")
+            if job.status not in {JobStatus.QUEUED.value, JobStatus.PROCESSING.value}:
+                return self._serialize_job(job)
+            was_queued = job.status == JobStatus.QUEUED.value
+            job.status = JobStatus.CANCELLED.value
+            job.error_code = "cancelled"
+            job.updated_at = datetime.now(UTC)
+            input_path = job.input_path
+            session.commit()
+        with self._lock:
+            event = self._cancellations.get(job_id)
+            future = self._futures.get(job_id)
+            if event:
+                event.set()
+            if future and future.cancel():
+                self._capacity.release()
+                self._futures.pop(job_id, None)
+                self._cancellations.pop(job_id, None)
+                remove_file(self.settings.upload_dir, Path(input_path))
+                self._cleanup_temporary(job_id)
+            elif was_queued and not future:
+                remove_file(self.settings.upload_dir, Path(input_path))
+                self._cleanup_temporary(job_id)
+        return self.get(job_id)
+
+    def discard_unsubmitted(self, job_id: str) -> None:
+        with self.session_factory() as session:
+            job = session.get(Job, job_id)
+            if job is None:
+                return
+            input_path = Path(job.input_path)
             session.delete(job)
             session.commit()
+        remove_file(self.settings.upload_dir, input_path)
+        self._cleanup_temporary(job_id)
+
+    def delete(self, job_id: str) -> None:
+        with self._lock:
+            future = self._futures.get(job_id)
+            if future and not future.done():
+                raise JobBusyError("wait for the cancelled job to stop before deleting it")
+        with self.session_factory() as session:
+            job = session.get(Job, job_id)
+            if job is None:
+                raise JobNotFoundError("job was not found")
+            if job.status in {JobStatus.QUEUED.value, JobStatus.PROCESSING.value}:
+                raise JobBusyError("cancel the active job before deleting it")
+            input_path = Path(job.input_path)
+            result_path = Path(job.result_path) if job.result_path else None
+            session.delete(job)
+            session.commit()
+        remove_file(self.settings.upload_dir, input_path)
+        if result_path:
+            remove_file(self.settings.result_dir, result_path)
+        self._cleanup_temporary(job_id)
+        remove_file(
+            self.settings.result_dir,
+            self.settings.result_dir / f"{job_id}.searchable.pdf",
+        )
+
+    def shutdown(self) -> None:
+        self._closed = True
+        with self._lock:
+            items = list(self._futures.items())
+            events = dict(self._cancellations)
+            for job_id, future in items:
+                if future.cancel():
+                    self._futures.pop(job_id, None)
+                    self._cancellations.pop(job_id, None)
+                    self._capacity.release()
+                    self._mark_cancelled(job_id)
+                else:
+                    events[job_id].set()
+        self.executor.shutdown(wait=True, cancel_futures=True)

@@ -1,4 +1,5 @@
 import io
+import time
 
 import fitz
 from fastapi.testclient import TestClient
@@ -57,9 +58,14 @@ def test_ui_uploads_digital_pdf_and_exposes_result(tmp_path):
             "/v1/ocr",
             files={"file": ("synthetic-ui.pdf", pdf_path.read_bytes(), "application/pdf")},
         )
-        assert upload.status_code == 200
+        assert upload.status_code == 202
         job_id = upload.json()["job_id"]
+        deadline = time.monotonic() + 5
         status = client.get(f"/v1/jobs/{job_id}")
+        while status.json()["status"] in {"QUEUED", "PROCESSING"} and time.monotonic() < deadline:
+            time.sleep(0.01)
+            status = client.get(f"/v1/jobs/{job_id}")
+        assert status.json()["status"] == "COMPLETED"
         result = client.get(f"/v1/jobs/{job_id}/result")
         page_view = client.get(f"/results/{job_id}")
         download = client.get(f"/v1/jobs/{job_id}/download?format=txt")

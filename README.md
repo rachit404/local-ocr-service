@@ -2,20 +2,18 @@
 
 Privacy-first, self-hosted OCR for local Windows and CPU-only deployments.
 
+See [Getting Started](docs/GETTING_STARTED.md) for Windows terminal and Docker
+startup commands.
+
 The service uses a local FastAPI application, SQLite job metadata, PyMuPDF,
 RapidOCR/ONNX Runtime, and optional Tesseract. It does not send documents to
-cloud services and does not automatically download OCR model artifacts.
+cloud services or fetch models at runtime. Installing the RapidOCR package
+includes its bundled model files.
 
 ## Windows setup
 
-The repository assumes the user owns and activates `.venv`.
-
-```cmd
-py -3.12 -m venv .venv
-.venv\Scripts\activate.bat
-python -m pip install -e ".[dev]"
-copy .env.example .env
-```
+Use the existing Python 3.12 environment you manage. See
+[Getting Started](docs/GETTING_STARTED.md) for the install and startup commands.
 
 Run:
 
@@ -45,17 +43,23 @@ Example:
 curl.exe -F "file=@C:\authorized-documents\sample.pdf" -F "engine=rapidocr" -F "output_format=json" http://127.0.0.1:8000/v1/ocr
 ```
 
-Files below 2 MB may complete synchronously. Larger documents receive HTTP 202
-and are processed by one bounded SQLite-backed worker.
+All accepted submissions return HTTP 202 and are processed by one bounded
+SQLite-backed worker.
 
 ## Model setup
 
-RapidOCR is the primary package adapter. Its runtime must initialize with a
-verified artifact present locally. The package is not evidence that model
-weights have been downloaded or verified. Tesseract is optional and requires a
-system `tesseract.exe` installation plus language data.
+RapidOCR is the primary package adapter. Its current dependency includes
+PP-OCRv4 ONNX model files in the installed package. The project has not yet
+verified their upstream license, checksums or redistribution terms. Tesseract
+is optional and requires a system `tesseract.exe` installation plus language
+data.
 
-No model is downloaded by this repository at startup or during tests.
+An optional complete PP-OCRv4 model set in the ignored `models/` folder
+overrides the dependency-bundled files; see [MODELS.md](docs/MODELS.md).
+
+No model is downloaded by this repository at startup or during tests. Installing
+the current RapidOCR dependency includes its bundled model files; see
+[Model Supply Chain](docs/MODELS.md) and [Deployment](docs/DEPLOYMENT.md).
 
 ## Data and privacy
 
@@ -75,8 +79,10 @@ curl.exe -X DELETE http://127.0.0.1:8000/v1/jobs/JOB_ID
 docker compose up --build
 ```
 
-Docker publishes only `127.0.0.1:8000`. Model artifacts and documents are stored
-in volumes and are not baked into the image.
+Docker publishes only `127.0.0.1:8000`. User documents are stored in a volume.
+The current RapidOCR dependency includes bundled model artifacts in the image;
+this is a documented release limitation, not a claim that model files are
+excluded.
 
 ## Tests
 

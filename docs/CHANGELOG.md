@@ -18,6 +18,13 @@ The format is inspired by Keep a Changelog. Versions should follow Semantic Vers
 - REST OCR, batch, job status, result and deletion endpoints.
 - Dockerfile, Compose configuration and Windows deployment instructions.
 - Built-in Jinja2/HTML dashboard served directly by FastAPI.
+- Docker listens on the container interface while publishing only on host loopback.
+- Added lifecycle hardening for bounded jobs, cancellation, progress, recovery and retention.
+- Added PDF page-range support, original-preserving searchable output and local previews.
+- Added getting-started commands for Windows terminal and Docker Compose.
+- Added loopback-origin checks for browser state-changing requests while keeping CORS disabled.
+- Corrected startup progress reporting and engine/language capability presentation.
+- Added explicit documentation of the RapidOCR dependency's bundled model files and Docker-image limitation.
 
 ### Planned
 - FastAPI service foundation.

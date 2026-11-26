@@ -13,13 +13,16 @@ async function loadJobs() {
         <tbody>${data.jobs.map((job) => `
           <tr>
             <td><strong>${escapeText(job.filename)}</strong><br><small>${escapeText(job.job_id)}</small></td>
-            <td><span class="status-badge ${escapeText(job.status)}">${escapeText(job.status)}</span></td>
+            <td><span class="status-badge ${escapeText(job.status)}">${escapeText(job.status)}</span>
+              ${job.status === "PROCESSING" ? `<br><small>${job.progress}%</small>` : ""}
+            </td>
             <td>${escapeText(job.engine)}</td>
             <td>${new Date(job.created_at).toLocaleString()}</td>
             <td>
               ${job.status === "COMPLETED" ? `<a class="button secondary" href="/results/${encodeURIComponent(job.job_id)}">View</a>` : ""}
-              ${job.status === "COMPLETED" ? `<a class="button secondary" href="/v1/jobs/${encodeURIComponent(job.job_id)}/download?format=json">Download</a>` : ""}
-              <button class="button secondary delete-job" type="button" data-job-id="${escapeText(job.job_id)}">Delete</button>
+              ${job.status === "COMPLETED" ? `<a class="button secondary" href="/v1/jobs/${encodeURIComponent(job.job_id)}/download?format=${encodeURIComponent(job.output_format || "json")}">Download</a>` : ""}
+              ${["QUEUED", "PROCESSING"].includes(job.status) ? `<button class="button secondary cancel-job" type="button" data-job-id="${escapeText(job.job_id)}">Cancel</button>` : ""}
+              <button class="button secondary delete-job" type="button" data-job-id="${escapeText(job.job_id)}" ${["QUEUED", "PROCESSING"].includes(job.status) ? "disabled" : ""}>Delete</button>
             </td>
           </tr>`).join("")}</tbody>
       </table>`;
@@ -29,6 +32,19 @@ async function loadJobs() {
 }
 
 document.addEventListener("click", async (event) => {
+  const cancelButton = event.target.closest(".cancel-job");
+  if (cancelButton) {
+    const response = await fetch(`/v1/jobs/${encodeURIComponent(cancelButton.dataset.jobId)}/cancel`, {
+      method: "POST",
+    });
+    if (response.ok) {
+      notify("Cancellation requested", "success");
+      loadJobs();
+    } else {
+      notify("Job could not be cancelled", "error");
+    }
+    return;
+  }
   const button = event.target.closest(".delete-job");
   if (!button) return;
   if (!window.confirm("Delete this OCR job and its associated files?")) return;
@@ -45,6 +61,7 @@ document.addEventListener("click", async (event) => {
 
 document.addEventListener("DOMContentLoaded", () => {
   loadJobs();
+  setInterval(loadJobs, 3000);
   const refresh = document.getElementById("refresh-jobs");
   if (refresh) refresh.addEventListener("click", loadJobs);
 });

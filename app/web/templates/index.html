@@ -21,9 +21,7 @@
           <select id="engine-select" name="engine"></select>
         </label>
         <label>Language
-          <select id="language-select" name="language">
-            <option value="eng">English</option>
-          </select>
+          <select id="language-select" name="language"></select>
         </label>
         <label>Output format
           <select id="output-format" name="output_format">
@@ -34,6 +32,9 @@
           </select>
         </label>
       </div>
+      <label id="page-range-label" class="page-range-label">PDF pages (optional)
+        <input id="page-range" name="page_range" type="text" placeholder="All pages or e.g. 1,3-5" autocomplete="off">
+      </label>
       <button id="submit-button" type="submit" class="button primary submit-button" disabled>
         Start extraction
       </button>

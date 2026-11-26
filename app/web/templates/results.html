@@ -19,8 +19,22 @@
     </div>
   </div>
   <div id="result-status" class="status-banner">Loading...</div>
+  <div class="result-grid">
+    <section class="source-panel">
+      <div class="source-title">Original document <span id="source-page-label"></span></div>
+      <div class="source-stage">
+        <img id="source-preview" alt="Original document page preview">
+        <svg id="bbox-overlay" class="bbox-overlay" aria-label="Recognized text bounding boxes"></svg>
+      </div>
+      <div id="page-thumbnails" class="page-thumbnails"></div>
+    </section>
+    <section class="text-panel">
+      <div class="source-title">Extracted text</div>
+      <div id="result-viewer" class="result-viewer"></div>
+    </section>
+  </div>
   <div id="page-navigation" class="page-navigation" hidden></div>
-  <div id="result-viewer" class="result-viewer"></div>
+  <button id="cancel-job" class="button secondary" type="button" hidden>Cancel processing</button>
 </section>
 {% endblock %}
 {% block scripts %}<script src="/static/js/results.js"></script>{% endblock %}

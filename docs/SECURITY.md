@@ -35,6 +35,13 @@ If LAN access is ever enabled, it must require explicit configuration and docume
 
 Do not treat CORS as an authentication or security mechanism.
 
+The built-in dashboard is served from the same origin as the API. CORS
+middleware is intentionally not configured; other browser origins cannot read
+API responses by default. This is a browser cross-origin boundary, not
+authentication. State-changing requests carrying an `Origin` header are also
+restricted to the same loopback origin. Non-browser local clients without an
+`Origin` header can still call the loopback API.
+
 ### Outbound traffic
 Normal OCR inference must not require outbound internet access. Setup-time downloads are separate, user-initiated operations.
 
@@ -143,6 +150,7 @@ Do not allow an unlimited queue or unlimited simultaneous model instances.
 ## 10. Secrets and configuration
 
 - Commit `.env.example`, never a populated `.env`.
+- Ignore `.env` and other local `.env.*` files (except the committed example).
 - Do not store secrets in source code.
 - Do not expose environment variables through health endpoints.
 - Do not include secrets in logs or exception messages.
@@ -166,9 +174,13 @@ Before V1:
 - [ ] Logs contain no extracted document content.
 - [ ] Client errors do not expose stack traces or sensitive paths.
 - [ ] Worker and queue limits are enforced.
+- [ ] Treat RapidOCR timeout as cooperative: its ONNX call cannot be forcefully
+  interrupted by the adapter, so deadline checks run before/after each call.
 - [ ] Docker runs as non-root where supported.
 - [ ] Model sources and licenses are documented.
 - [ ] No model weights, documents, databases or secrets are committed.
+- [ ] Confirm the RapidOCR dependency's bundled model files are acceptable in
+  the Docker image, or replace them with a verified external-artifact setup.
 - [ ] Outbound network behavior has been checked during runtime.
 
 ## 12. Vulnerability handling

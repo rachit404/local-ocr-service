@@ -9,3 +9,5 @@ class EngineCapability:
     languages: tuple[str, ...]
     supports_bounding_boxes: bool
     supports_confidence: bool
+    language_selection: bool
+    language_mode: str
