@@ -53,6 +53,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             except asyncio.CancelledError:
                 pass
             await asyncio.to_thread(application.state.job_service.shutdown)
+            await asyncio.to_thread(application.state.registry.cleanup)
             application.state.database_engine.dispose()
 
     app = FastAPI(

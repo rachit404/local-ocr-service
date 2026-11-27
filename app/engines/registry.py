@@ -61,3 +61,7 @@ class EngineRegistry:
                 )
             )
         return capabilities
+
+    def cleanup(self) -> None:
+        for engine in self._engines.values():
+            engine.cleanup()

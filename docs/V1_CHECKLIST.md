@@ -1,15 +1,15 @@
 # V1 Release Checklist
 
-- [ ] Native Windows startup verified
-- [ ] Health endpoint verified
-- [ ] Localhost binding verified
+- [x] Native Windows startup verified
+- [x] Health endpoint verified
+- [x] Localhost binding verified
 - [ ] Engine discovery verified
-- [ ] RapidOCR artifact source, revision, license and checksum documented
-- [ ] RapidOCR scanned image result verified
+- [x] RapidOCR artifact source, revision, license and checksum documented
+- [x] RapidOCR scanned image result verified (synthetic image)
 - [ ] Tesseract optional integration verified if installed
 - [ ] Digital PDF native extraction verified
 - [ ] Scanned PDF OCR verified
-- [ ] Image OCR verified
+- [x] Image OCR verified (synthetic image)
 - [ ] JSON, TXT, Markdown and searchable PDF behavior verified
 - [ ] Async job lifecycle verified
 - [ ] Restart reconciliation verified
@@ -18,6 +18,6 @@
 - [ ] Malformed PDFs/images verified
 - [ ] Log privacy verified
 - [ ] No telemetry or cloud calls verified
-- [ ] Docker image built and tested
+- [ ] Docker image built and tested (Docker daemon unavailable in this environment)
 - [ ] Authorized benchmark corpus evaluated
 - [ ] Results independently reviewed

@@ -18,13 +18,13 @@ separately.
 ## Docker
 
 The CPU image is non-root and publishes port 8000 only on host loopback. A
-named volume persists runtime data. The local `models/` directory is mounted
-read-only at `/app/models` for optional user-supplied model overrides. The
-current RapidOCR dependency includes bundled ONNX files, so they are baked into
-the image during dependency installation. The override directory does not
-remove those bundled defaults. This does not meet the stricter requirement to
-exclude model weights from container images; check the V1 security checklist
-before redistributing the image.
+named volume persists runtime data. The image build removes package-bundled
+`.onnx` files in the same build layer where dependencies are installed. The
+local `models/` directory is mounted read-only at `/app/models`; place the
+three checksum-verified model files documented in [MODELS.md](MODELS.md) there
+to enable OCR. Without those files, the API and dashboard start but report
+RapidOCR unavailable. A Docker image build could not be verified where no
+Docker daemon is available.
 
 ```cmd
 docker compose up --build

@@ -109,9 +109,13 @@ class OCRService:
                     raise ResourceLimitError("image exceeds configured pixel limit") from exc
             engine = self.registry.get(engine_id)
             language = self.registry.normalize_language(engine_id, language)
-            remaining = max(0.1, deadline - time.monotonic()) if deadline else None
+            self._check_work(cancelled, deadline)
+            remaining = max(0.0, deadline - time.monotonic()) if deadline else None
             blocks = engine.recognize_image(
-                str(temp_path), language, timeout_seconds=remaining
+                str(temp_path),
+                language,
+                timeout_seconds=remaining,
+                cancelled=cancelled,
             )
             self._check_work(cancelled, deadline)
             text_blocks = [TextBlock(**block) for block in blocks]
@@ -196,9 +200,13 @@ class OCRService:
                     if engine is None:
                         engine = self.registry.get(engine_id)
                         language = self.registry.normalize_language(engine_id, language)
-                    remaining = max(0.1, deadline - time.monotonic()) if deadline else None
+                    self._check_work(cancelled, deadline)
+                    remaining = max(0.0, deadline - time.monotonic()) if deadline else None
                     blocks = engine.recognize_image(
-                        str(image_path), language, timeout_seconds=remaining
+                        str(image_path),
+                        language,
+                        timeout_seconds=remaining,
+                        cancelled=cancelled,
                     )
                     self._check_work(cancelled, deadline)
                     text_blocks = [TextBlock(**block) for block in blocks]

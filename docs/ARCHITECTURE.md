@@ -234,8 +234,10 @@ Do not expose stack traces or absolute sensitive paths to clients. Keep detailed
 - Measure cold-start and warm inference separately.
 - Record timing by pipeline stage.
 - Add cancellation and timeout behavior where practical.
-- RapidOCR calls currently cannot be interrupted mid-inference; deadline
-  enforcement is cooperative around each page call.
+- RapidOCR inference is isolated in a reusable spawned process so the parent
+  can terminate a hung inference at the configured deadline or on cancellation.
+  The process is started lazily, preserving one model instance per service
+  process and bounding active inference to one job at a time.
 
 ## 13. Web interface
 
@@ -255,10 +257,11 @@ Run FastAPI as a local process using the user's manually created Python environm
 
 ### Docker
 Use a CPU-only image, non-root user, explicit volume mounts and health check.
-Keep localhost binding and port publishing explicit. Current caveat: the
-`rapidocr-onnxruntime` wheel bundles ONNX model files, so installing the
-dependency bakes those files into the image; this must be resolved before
-claiming the no-model-artifact image requirement is met.
+Keep localhost binding and port publishing explicit. The Dockerfile removes
+the wheel's bundled ONNX files in the same build layer and expects verified
+model files to be supplied through the read-only `/app/models` mount. The
+Docker build was not executed in this environment because a Docker daemon was
+unavailable, so final image contents still require verification.
 
 ## 15. Architecture decision records
 

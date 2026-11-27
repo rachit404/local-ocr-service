@@ -174,13 +174,16 @@ Before V1:
 - [ ] Logs contain no extracted document content.
 - [ ] Client errors do not expose stack traces or sensitive paths.
 - [ ] Worker and queue limits are enforced.
-- [ ] Treat RapidOCR timeout as cooperative: its ONNX call cannot be forcefully
-  interrupted by the adapter, so deadline checks run before/after each call.
+- [x] RapidOCR inference runs in a reusable spawned process that the parent
+  terminates on deadline or cancellation; job and worker shutdown cleanup are
+  covered by regression tests.
 - [ ] Docker runs as non-root where supported.
 - [ ] Model sources and licenses are documented.
 - [ ] No model weights, documents, databases or secrets are committed.
-- [ ] Confirm the RapidOCR dependency's bundled model files are acceptable in
-  the Docker image, or replace them with a verified external-artifact setup.
+- [x] RapidOCR model artifacts are hash-verified; the adapter accepts only the
+  verified read-only external model override.
+- [ ] Docker image build and final model-artifact exclusion verified (Docker
+  daemon unavailable in this environment).
 - [ ] Outbound network behavior has been checked during runtime.
 
 ## 12. Vulnerability handling

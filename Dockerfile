@@ -11,7 +11,8 @@ WORKDIR /app
 COPY pyproject.toml ./
 COPY app ./app
 COPY .env.example .env.example
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir . \
+    && python -c "from pathlib import Path; import rapidocr_onnxruntime; model_dir = Path(rapidocr_onnxruntime.__file__).parent / 'models'; [path.unlink() for path in model_dir.rglob('*.onnx')]"
 
 RUN mkdir -p /app/data /app/models && chown -R ocr:ocr /app
 USER ocr

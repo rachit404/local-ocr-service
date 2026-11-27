@@ -24,19 +24,14 @@ The format is inspired by Keep a Changelog. Versions should follow Semantic Vers
 - Added getting-started commands for Windows terminal and Docker Compose.
 - Added loopback-origin checks for browser state-changing requests while keeping CORS disabled.
 - Corrected startup progress reporting and engine/language capability presentation.
-- Added explicit documentation of the RapidOCR dependency's bundled model files and Docker-image limitation.
+- Pinned RapidOCR 1.4.4 and verified PP-OCRv4 hashes against official RapidOCR model records.
+- Isolated RapidOCR in a reusable worker process with enforceable timeout, cancellation, and shutdown cleanup.
+- Removed bundled ONNX model files from Docker image output and documented the required verified model mount.
+- Updated the benchmark harness to await completion and report measured job/pipeline timings with runtime and model metadata.
 
 ### Planned
-- FastAPI service foundation.
-- RapidOCR integration with verified PP-OCR model artifacts.
-- Tesseract fallback adapter.
-- PDF inspection and native text extraction.
-- Scanned PDF and image OCR.
-- Standardized result schema.
-- Asynchronous job processing.
-- SQLite metadata persistence.
-- Local-only privacy defaults.
-- CPU-only Docker deployment.
+- Representative authorized-corpus accuracy and memory benchmarks.
+- Docker image build and runtime verification on a machine with a Docker daemon.
 
 ## [1.0.0] - Not released
 

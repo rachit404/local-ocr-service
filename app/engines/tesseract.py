@@ -1,9 +1,10 @@
 import shutil
+from collections.abc import Callable
 
 import pytesseract
 from pytesseract import Output
 
-from app.core.errors import EngineUnavailableError, JobTimeoutError
+from app.core.errors import EngineUnavailableError, JobCancelledError, JobTimeoutError
 
 
 class TesseractAdapter:
@@ -37,8 +38,14 @@ class TesseractAdapter:
         return shutil.which("tesseract") is not None
 
     def recognize_image(
-        self, image_path: str, language: str = "eng", timeout_seconds: float | None = None
+        self,
+        image_path: str,
+        language: str = "eng",
+        timeout_seconds: float | None = None,
+        cancelled: Callable[[], bool] | None = None,
     ) -> list[dict]:
+        if cancelled and cancelled():
+            raise JobCancelledError("job was cancelled")
         if not self.is_available():
             raise EngineUnavailableError("Tesseract executable or language data is unavailable")
         supported = self.languages()
@@ -50,12 +57,14 @@ class TesseractAdapter:
                 lang=language,
                 output_type=Output.DICT,
                 config="--psm 11",
-                timeout=max(1, int(timeout_seconds)) if timeout_seconds is not None else None,
+                timeout=max(0.001, timeout_seconds) if timeout_seconds is not None else None,
             )
         except RuntimeError as exc:
             if "timeout" in str(exc).lower():
                 raise JobTimeoutError("job exceeded its configured processing time") from exc
             raise
+        if cancelled and cancelled():
+            raise JobCancelledError("job was cancelled")
         blocks: list[dict] = []
         order = 0
         for text, confidence, left, top, width, height in zip(
